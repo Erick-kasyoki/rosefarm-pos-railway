@@ -1,0 +1,22 @@
+{
+  "name": "rosefarm-pos",
+  "version": "2.1.0",
+  "private": true,
+  "description": "RoseFarm POS: Node server (static front end + API) + PostgreSQL, hosted on Railway",
+  "type": "module",
+  "main": "server/server.mjs",
+  "scripts": {
+    "start": "node server/server.mjs",
+    "gen-sql": "node scripts/gen-sql.mjs",
+    "test": "node scripts/test.mjs",
+    "test:mpesa": "node scripts/test-mpesa.mjs",
+    "mock:mpesa": "node scripts/mock-daraja.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "pg": "^8.13.1"
+  }
+}
