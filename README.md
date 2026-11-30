@@ -115,3 +115,24 @@ npm start            # http://localhost:3000
 - M-Pesa sandbox/live STK push and live-updating screens were added (see the sections above).
 - Tables/admin are created at server start instead of on the first request.
 - The API logic, front end and database layout are unchanged.
+
+## Release 8 (audit and hardening)
+
+- **Notifications:** the bell now reads a live `notifications` endpoint (low and out-of-stock items, plus M-Pesa payments marked *Check*).
+- **Purchases Report:** new report under Reports (stock received, buying price, totals by supplier, CSV download).
+- **Validation:** negative stock/reorder level, over-long text, bad email/phone, invalid or reversed dates, tax rate outside 0-100, empty store name or currency are refused with a clear message instead of a server error.
+- **Missing records:** editing or deleting a record that no longer exists returns "not found" instead of silently succeeding; a deleted category/supplier/customer chosen in an open form gives a clear message.
+- **Database:** extra indexes for faster reports and search, and a non-negative stock guard (applies to new changes only, so existing data never blocks the upgrade). The upgrade runs once, automatically, at the next start (schema version 8).
+- **Tests:** two new checks in `scripts/test.mjs` cover the above. Run `npm test` against an empty throwaway database before deploying.
+
+## Release 9 (full module audit)
+
+- **Activity Log** (admin): every sign-in, sale, void, return, stock/purchase, product/price, customer, supplier, expense, user and settings change is recorded with who and when (never passwords).
+- **Returns:** *Return items* on any receipt (managers). Stock goes back, the refund is stored, and Dashboard, Sales report and Profit & Loss are net of refunds. Voiding a sale after a partial return restocks only what was still out.
+- **Purchases page:** record a delivery with several products at once (one batch number, e.g. PO000012), filter by date/supplier, search, with totals.
+- **Customers:** purchases and total spent per customer, a *History* dialog, and a *Customer Transactions* report. **Suppliers:** total purchased and a *History* dialog.
+- **Dashboard:** recent transactions (click to open the receipt). **Notifications bell:** low stock, M-Pesa payments to check, and today's recent sales.
+- **Duplicate protection:** each checkout carries a unique key, so a double click or a retry after a network drop returns the same sale instead of recording two.
+- **Sorting, paging, filters:** click any column heading to sort; long tables page at 25 rows; products can be filtered by category and status. Expense categories now come from the database (add a new one while recording an expense).
+- Not built: customer credit/"balance owed" (every sale is paid at the till). Say so if you want credit sales and payments.
+- Upgrade runs once automatically (schema version 9).

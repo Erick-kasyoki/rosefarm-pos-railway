@@ -160,6 +160,57 @@ await ok('admin cannot demote/delete self; users with sales cannot be deleted', 
   const mary = (await admin('users')).data.find(u => u.username === 'mary');
   r = await admin('users', { method: 'DELETE', params: { id: mary.id } }); assert.equal(r.status, 409);
 });
+await ok('validation: negative stock, bad email, bad dates, bad tax, missing ids', async () => {
+  let r = await admin('products', { method: 'POST', body: { sku: 'NEG1', name: 'Neg', price: 10, stock: -5 } }); assert.equal(r.status, 400);
+  r = await admin('products', { method: 'POST', body: { sku: 'LONG1', name: 'x'.repeat(200), price: 10 } }); assert.equal(r.status, 400);
+  r = await admin('customers', { method: 'POST', body: { first_name: 'Bad', email: 'not-an-email' } }); assert.equal(r.status, 400);
+  r = await admin('suppliers', { method: 'POST', body: { name: 'Bad', phone: 'abc' } }); assert.equal(r.status, 400);
+  r = await admin('sales', { params: { from: 'abc', to: '2026-01-01' } }); assert.equal(r.status, 400);
+  r = await admin('rpt', { params: { type: 'sales', from: '2026-12-31', to: '2026-01-01' } }); assert.equal(r.status, 400);
+  r = await admin('settings', { method: 'PUT', body: { tax_rate: '150' } }); assert.equal(r.status, 400);
+  r = await admin('settings', { method: 'PUT', body: { store_name: '   ' } }); assert.equal(r.status, 400);
+  r = await admin('customers', { method: 'PUT', params: { id: 999999 }, body: { first_name: 'Ghost' } }); assert.equal(r.status, 404);
+  r = await admin('expenses', { method: 'DELETE', params: { id: 999999 } }); assert.equal(r.status, 404);
+  r = await admin('products', { method: 'POST', body: { sku: 'FK1', name: 'Fk', price: 10, category_id: 999999 } }); assert.equal(r.status, 409);
+});
+await ok('notifications + purchases report reflect live data', async () => {
+  let r = await admin('notifications'); assert.equal(r.status, 200); assert.ok(Array.isArray(r.data.low_stock)); assert.equal(typeof r.data.count, 'number');
+  r = await cashier('notifications'); assert.equal(r.status, 403);
+  r = await admin('rpt', { params: { type: 'purchases', from: '2000-01-01', to: '2999-12-31' } }); assert.equal(r.status, 200);
+  assert.ok(r.data.summary.count >= 1); assert.ok(r.data.summary.total > 0); assert.ok(Array.isArray(r.data.by_supplier));
+});
+await ok('release 9: duplicate-sale key, returns, purchase batches, history, activity log', async () => {
+  let r = await admin('products', { method: 'POST', body: { sku: 'R9A', name: 'R9 Item', price: 100, cost: 60, unit: 'pc', stock: 10, reorder_level: 2 } }); assert.equal(r.status, 201);
+  const pid = (await admin('products', { params: { all: 1 } })).data.find(x => x.sku === 'R9A').id;
+  r = await admin('customers', { method: 'POST', body: { first_name: 'Hist', last_name: 'Tester' } }); assert.equal(r.status, 201);
+  const cid = (await admin('customers', { params: { q: 'hist' } })).data[0].id;
+  const body = { items: [{ product_id: pid, qty: 4 }], payment_method: 'cash', amount_paid: 400, customer_id: cid, client_key: 'key-r9-1' };
+  const s1 = await admin('sales', { method: 'POST', body }); assert.equal(s1.status, 201);
+  const s2 = await admin('sales', { method: 'POST', body }); assert.equal(s2.status, 200); assert.equal(s2.data.id, s1.data.id);       // same key: no second sale
+  assert.equal((await admin('products', { params: { all: 1 } })).data.find(x => x.id === pid).stock, 6);                              // stock taken once
+  r = await admin('sale_return', { method: 'POST', body: { sale_id: s1.data.id, items: [{ sale_item_id: s1.data.items[0].id, qty: 1 }], reason: 'damaged' } });
+  assert.equal(r.status, 201); assert.equal(r.data.refund, 100);
+  assert.equal((await admin('products', { params: { all: 1 } })).data.find(x => x.id === pid).stock, 7);                              // returned item is back in stock
+  r = await admin('sale_return', { method: 'POST', body: { sale_id: s1.data.id, items: [{ sale_item_id: s1.data.items[0].id, qty: 9 }] } }); assert.equal(r.status, 409);   // cannot return more than bought
+  r = await admin('void', { method: 'POST', params: { id: s1.data.id } }); assert.equal(r.status, 200);
+  assert.equal((await admin('products', { params: { all: 1 } })).data.find(x => x.id === pid).stock, 10);                             // void restores only the 3 still out
+  r = await admin('purchase', { method: 'POST', body: { items: [{ product_id: pid, qty: 5, cost: 70 }, { product_id: pid, qty: 5 }] } });
+  assert.equal(r.status, 201); assert.match(r.data.batch_no, /^PO\d{6}$/); assert.equal(r.data.lines, 1); assert.equal(r.data.total, 700);
+  assert.equal((await admin('products', { params: { all: 1 } })).data.find(x => x.id === pid).stock, 20);
+  r = await admin('purchase', { method: 'POST', body: { items: [{ product_id: 999999, qty: 1 }] } }); assert.equal(r.status, 404);
+  r = await admin('purchases', { params: { q: 'r9 item' } }); assert.ok(r.data.length >= 1 && r.data[0].batch_no);
+  r = await admin('customer_history', { params: { id: cid } }); assert.equal(r.status, 200); assert.ok(r.data.sales.length >= 1);
+  r = await admin('customers', { params: { q: 'hist' } }); assert.equal(typeof r.data[0].spent, 'number');
+  r = await admin('rpt', { params: { type: 'customers', from: '2000-01-01', to: '2999-12-31' } }); assert.equal(r.status, 200);
+  r = await admin('report'); assert.ok(Array.isArray(r.data.recent) && r.data.recent.length >= 1);
+  r = await admin('expense_categories'); assert.ok(r.data.includes('Rent'));
+  r = await admin('activity'); assert.equal(r.status, 200);
+  const acts = r.data.map(x => x.action); for (const a of ['Sale recorded', 'Sale return', 'Sale voided', 'Purchase recorded', 'Added product', 'Signed in']) assert.ok(acts.includes(a), 'missing activity: ' + a);
+  assert.ok(!JSON.stringify(r.data).includes('Adm1n-Test-Pass'));                                                                     // passwords never logged
+  r = await cashier('activity'); assert.equal(r.status, 403);
+  r = await cashier('purchases'); assert.equal(r.status, 403);
+  r = await cashier('sale_return', { method: 'POST', body: { sale_id: s1.data.id, items: [] } }); assert.equal(r.status, 403);
+});
 await ok('logout clears the session', async () => {
   const r = await admin('logout', { method: 'POST' }); assert.match(r.setCookie, /Max-Age=0/);
   assert.equal((await admin('products')).status, 401);

@@ -84,3 +84,49 @@ CREATE TABLE IF NOT EXISTS mpesa_payments (
     updated_at          TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_mpesa_created ON mpesa_payments (created_at);
+
+-- Performance indexes and data-integrity guards (release 8). Safe to run again.
+CREATE INDEX IF NOT EXISTS idx_sale_items_product ON sale_items (product_id);
+CREATE INDEX IF NOT EXISTS idx_sales_user ON sales (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_sales_status ON sales (status, created_at);
+CREATE INDEX IF NOT EXISTS idx_receipts_product ON stock_receipts (product_id);
+CREATE INDEX IF NOT EXISTS idx_mpesa_status ON mpesa_payments (status);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers (LOWER(name));
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'products_stock_nonneg') THEN
+    ALTER TABLE products ADD CONSTRAINT products_stock_nonneg CHECK (stock >= 0) NOT VALID;
+  END IF;
+END $$;
+
+-- Release 9: activity log, sale returns, duplicate-sale protection, purchase batches. Safe to run again.
+CREATE TABLE IF NOT EXISTS activity_log (
+    id         SERIAL PRIMARY KEY,
+    user_id    INT REFERENCES users(id) ON DELETE SET NULL,
+    username   VARCHAR(50),
+    action     VARCHAR(60) NOT NULL,
+    entity     VARCHAR(40),
+    entity_id  INT,
+    detail     VARCHAR(500),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log (created_at);
+CREATE TABLE IF NOT EXISTS sale_returns (
+    id           SERIAL PRIMARY KEY,
+    sale_id      INT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+    sale_item_id INT NOT NULL REFERENCES sale_items(id) ON DELETE CASCADE,
+    product_id   INT REFERENCES products(id) ON DELETE SET NULL,
+    qty          NUMERIC(12,3) NOT NULL CHECK (qty > 0),
+    refund       NUMERIC(12,2) NOT NULL,          -- money handed back (incl. tax share)
+    refund_net   NUMERIC(12,2) NOT NULL,          -- revenue reversed (excl. tax)
+    cost         NUMERIC(12,2) NOT NULL DEFAULT 0, -- cost of the goods that came back
+    reason       VARCHAR(255),
+    user_id      INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at   TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_returns_sale ON sale_returns (sale_id);
+CREATE INDEX IF NOT EXISTS idx_returns_item ON sale_returns (sale_item_id);
+CREATE INDEX IF NOT EXISTS idx_returns_created ON sale_returns (created_at);
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS client_key VARCHAR(60);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_client_key ON sales (user_id, client_key) WHERE client_key IS NOT NULL;
+ALTER TABLE stock_receipts ADD COLUMN IF NOT EXISTS batch_no VARCHAR(20);
+CREATE SEQUENCE IF NOT EXISTS purchase_seq START 1;
