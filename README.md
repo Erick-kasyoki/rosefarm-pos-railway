@@ -38,6 +38,24 @@ Railway redeploys automatically when you save variables.
 
 **6. Open the site**, sign in as `admin` with your `ADMIN_PASSWORD`, then create managers and cashiers under **Users**.
 
+## What's new in 2.2 (menus and sub-pages)
+
+The sidebar items **Purchase, Suppliers, Expenses** and **M-Pesa** now open sub-menus (also shown as tabs at the top of each page). The database upgrades itself on the next start (schema version 9); nothing is deleted.
+
+| Menu | Pages |
+|---|---|
+| **Purchase** | Purchase overview, New purchase, Purchase orders (view, receive goods into stock, record payment, cancel, delete), Purchase returns |
+| **Suppliers** | Supply overview, Add new supply, All supplies, Supply categories, Issue supplies, Receive supplies, Supply requests, Supplier directory (the old supplier list) |
+| **Expenses** | Expenses overview, All expenses, Expense approval, Payment tracking, Outstanding expenses, Expense analytics, Recurring expenses |
+| **M-Pesa** | Payment overview, Export, Update, Delete, Edit |
+| **Users** | Update, Activate / Deactivate (single or selected), Delete (single or selected), Import and Export CSV |
+
+Rules worth knowing:
+- **Supplies** (packaging, cleaning products, feed ...) are tracked separately from the products you sell. Purchases, however, receive into **product** stock.
+- **Expense approval:** an expense recorded by a *manager* waits for an *admin* to approve it, and only approved expenses count in profit and loss and the dashboard. An admin's own expenses are approved automatically. Existing expenses were approved and marked as paid in full by the upgrade.
+- **M-Pesa Update** asks Safaricom for the latest result of a waiting payment. **Edit** changes the phone, code or note only. Only an admin can delete a payment that was received, and deleting a payment never deletes the sale.
+- **Users import** columns: `username, full_name, role, password, active`. Existing usernames are updated; new users need a password.
+
 ## M-Pesa (STK push) <a id="mpesa"></a>
 
 At checkout the cashier chooses **M-Pesa**, types the customer's number and presses **Send M-Pesa request**. The customer gets the PIN prompt on their phone; the POS waits, and **the sale is recorded automatically the moment Safaricom confirms payment** (receipt shows the M-Pesa code). If the customer cancels, enters a wrong PIN or does not answer, nothing is recorded and the cart stays. Managers see every request under **M-Pesa** in the menu.
@@ -116,23 +134,14 @@ npm start            # http://localhost:3000
 - Tables/admin are created at server start instead of on the first request.
 - The API logic, front end and database layout are unchanged.
 
-## Release 8 (audit and hardening)
+## Release 8: what was added
 
-- **Notifications:** the bell now reads a live `notifications` endpoint (low and out-of-stock items, plus M-Pesa payments marked *Check*).
-- **Purchases Report:** new report under Reports (stock received, buying price, totals by supplier, CSV download).
-- **Validation:** negative stock/reorder level, over-long text, bad email/phone, invalid or reversed dates, tax rate outside 0-100, empty store name or currency are refused with a clear message instead of a server error.
-- **Missing records:** editing or deleting a record that no longer exists returns "not found" instead of silently succeeding; a deleted category/supplier/customer chosen in an open form gives a clear message.
-- **Database:** extra indexes for faster reports and search, and a non-negative stock guard (applies to new changes only, so existing data never blocks the upgrade). The upgrade runs once, automatically, at the next start (schema version 8).
-- **Tests:** two new checks in `scripts/test.mjs` cover the above. Run `npm test` against an empty throwaway database before deploying.
+- **Dashboard**: pie, bar, line, scatter and area charts (last 30 days).
+- **Sales**: search, filters (dates, payment, status, owing, returns, amount), totals, tracking timeline, view, print receipt, delete, **returns** (restock + refund), **credit sales**, analysis tab, CSV export (list and items), CSV import (history only, stock untouched), clear all (admin).
+- **Customers**: overview, all customers, groups, purchase history, payment history, credit and debts (payments clear the oldest credit sale first).
+- **Products**: overview, edit, CSV export/import (upsert by SKU), clear all (admin).
+- **Categories**: CSV export/import, clear all (admin).
+- **Stock**: overview, update (set exact quantity, logged under Adjustments), delete, received log with delete, CSV export/import (set or add), clear all (admin).
 
-## Release 9 (full module audit)
-
-- **Activity Log** (admin): every sign-in, sale, void, return, stock/purchase, product/price, customer, supplier, expense, user and settings change is recorded with who and when (never passwords).
-- **Returns:** *Return items* on any receipt (managers). Stock goes back, the refund is stored, and Dashboard, Sales report and Profit & Loss are net of refunds. Voiding a sale after a partial return restocks only what was still out.
-- **Purchases page:** record a delivery with several products at once (one batch number, e.g. PO000012), filter by date/supplier, search, with totals.
-- **Customers:** purchases and total spent per customer, a *History* dialog, and a *Customer Transactions* report. **Suppliers:** total purchased and a *History* dialog.
-- **Dashboard:** recent transactions (click to open the receipt). **Notifications bell:** low stock, M-Pesa payments to check, and today's recent sales.
-- **Duplicate protection:** each checkout carries a unique key, so a double click or a retry after a network drop returns the same sale instead of recording two.
-- **Sorting, paging, filters:** click any column heading to sort; long tables page at 25 rows; products can be filtered by category and status. Expense categories now come from the database (add a new one while recording an expense).
-- Not built: customer credit/"balance owed" (every sale is paid at the till). Say so if you want credit sales and payments.
-- Upgrade runs once automatically (schema version 9).
+Database changes are applied automatically on the next start (schema version 8). To sell on credit choose **Credit** at the Point of Sale and pick a customer. "Clear all" actions ask you to type CLEAR.
+Front-end additions live in `public/assets/pos-extra.js`; new API routes are at the end of `server/api.mjs`.

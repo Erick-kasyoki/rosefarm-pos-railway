@@ -238,7 +238,7 @@ td.r,th.r{text-align:right}
 .totals{padding-top:6px}
 .totals div{display:flex;justify-content:space-between;padding:2px 0;color:var(--muted)}
 .totals .grand{font:700 22px var(--serif);color:var(--text);border-top:3px double var(--text);margin-top:8px;padding-top:9px}
-.pay{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:12px 0 8px;border:1px solid var(--rule);border-radius:4px;overflow:hidden}
+.pay{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:12px 0 8px;border:1px solid var(--rule);border-radius:4px;overflow:hidden}
 .pay button{padding:11px 6px;border:0;border-right:1px solid var(--rule);background:var(--field);color:var(--text);cursor:pointer;font:600 14.5px var(--serif)}
 .pay button:last-child{border-right:0}
 .pay button.active{background:var(--tab-on);color:var(--tab-on-ink)}
@@ -426,11 +426,37 @@ table.pnl td{padding:7px 8px}table.pnl tr.sum td{font-weight:700;border-top:1px 
 .shell.collapsed .live span{display:none}
 @media (prefers-reduced-motion:reduce){.spin,.live.on i{animation:none}}
 
-/* sortable headings, pager, scrollable tables on small screens */
-th.sortable{cursor:pointer;user-select:none}
-th.sortable:hover{text-decoration:underline}
-th.sortable[data-dir="1"]::after{content:" \25B2";font-size:10px}
-th.sortable[data-dir="-1"]::after{content:" \25BC";font-size:10px}
-.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:10px 4px;color:var(--muted);font-size:13px}
-#tbl,#log,#rep .card{overflow-x:auto}
-@media (max-width:760px){.pl{grid-template-columns:1fr 1fr!important}.pl>.field:first-child{grid-column:1/-1}}
+/* ===== Release 8 add-ons: tabs, charts, filters, sale tracking ===== */
+.xtabs{display:flex;gap:4px;flex-wrap:wrap;margin:14px 0 12px;border-bottom:2px solid var(--line)}
+.xtab{background:var(--tab);color:var(--text);border:1px solid var(--line);border-bottom:none;padding:9px 16px;border-radius:5px 5px 0 0;cursor:pointer;font:600 14px var(--sans);margin-bottom:-2px}
+.xtab:hover{background:var(--th)}
+.xtab.on{background:var(--tab-on);color:var(--tab-on-ink);border-color:var(--tab-on)}
+.xfilters{padding:12px 14px}.chkl{display:inline-flex;align-items:center;gap:6px;font:inherit;font-style:normal;color:var(--text);cursor:pointer}
+.chkl input{width:auto}
+.xchart{min-width:0}.xchart .xsub{color:var(--muted);font-size:12.5px;margin:2px 0 8px}
+.xlegend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px;font-size:12.5px;color:var(--muted)}
+.xlegend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.xlegend.col{flex-direction:column;margin:0;gap:6px}.xlegend.col div{display:flex;align-items:center;gap:0}.xlegend.col b{margin-left:10px;color:var(--text)}
+.xpie{display:flex;align-items:center;gap:22px;flex-wrap:wrap;justify-content:center;padding:6px 0}
+.xdetail{display:grid;grid-template-columns:minmax(250px,320px) 1fr;gap:22px;align-items:start}
+@media(max-width:720px){.xdetail{grid-template-columns:1fr}}
+.xtl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line)}
+.xtl li{position:relative;padding:0 0 12px 12px}.xtl li:before{content:"";position:absolute;left:-20px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--brass)}
+.xtl li b{display:block}.xtl li small{color:var(--muted)}
+.head .tools{margin-left:auto}
+
+/* sub menus (Purchase, Suppliers, Expenses, M-Pesa) */
+.side .subnav{display:none;margin:0 0 6px 14px;border-left:1px solid rgba(255,255,255,.14)}
+.side .subnav.open{display:block}
+.side button.sub{display:block;width:100%;text-align:left;background:none;border:0;color:inherit;opacity:.82;padding:7px 12px;font:500 13.5px/1.2 var(--serif);cursor:pointer;border-radius:0 4px 4px 0}
+.side button.sub:hover{background:rgba(255,255,255,.06);opacity:1}
+.side button.sub.active{color:var(--brass-hi);opacity:1;font-weight:700;background:rgba(220,189,106,.1)}
+.shell.collapsed .side .subnav{display:none}
+@media (max-width:900px){.side .subnav{display:none!important}}
+.pg-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.pg-tabs button{border:1px solid var(--line,#d9d2c3);background:var(--paper,#fff);color:inherit;border-radius:999px;padding:6px 13px;font:600 13px var(--serif);cursor:pointer}
+.pg-tabs button.on{background:var(--brass-hi,#dcbd6a);color:#222;border-color:transparent}
+.bar-row{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px}.bar-row .bn{width:130px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-row .bt{flex:1;background:rgba(128,128,128,.15);border-radius:4px;height:10px;overflow:hidden}.bar-row .bt i{display:block;height:100%;background:var(--brass-hi,#c9a24b)}
+.lines input,.lines select{width:100%;min-width:70px}.lines td{padding:4px}
+.chkcol{width:32px}

@@ -1,6 +1,6 @@
 {
   "name": "rosefarm-pos",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "RoseFarm POS: Node server (static front end + API) + PostgreSQL, hosted on Railway",
   "type": "module",

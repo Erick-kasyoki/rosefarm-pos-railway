@@ -85,48 +85,202 @@ CREATE TABLE IF NOT EXISTS mpesa_payments (
 );
 CREATE INDEX IF NOT EXISTS idx_mpesa_created ON mpesa_payments (created_at);
 
--- Performance indexes and data-integrity guards (release 8). Safe to run again.
-CREATE INDEX IF NOT EXISTS idx_sale_items_product ON sale_items (product_id);
-CREATE INDEX IF NOT EXISTS idx_sales_user ON sales (user_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_sales_status ON sales (status, created_at);
-CREATE INDEX IF NOT EXISTS idx_receipts_product ON stock_receipts (product_id);
-CREATE INDEX IF NOT EXISTS idx_mpesa_status ON mpesa_payments (status);
-CREATE INDEX IF NOT EXISTS idx_customers_name ON customers (LOWER(name));
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'products_stock_nonneg') THEN
-    ALTER TABLE products ADD CONSTRAINT products_stock_nonneg CHECK (stock >= 0) NOT VALID;
-  END IF;
-END $$;
-
--- Release 9: activity log, sale returns, duplicate-sale protection, purchase batches. Safe to run again.
-CREATE TABLE IF NOT EXISTS activity_log (
-    id         SERIAL PRIMARY KEY,
-    user_id    INT REFERENCES users(id) ON DELETE SET NULL,
-    username   VARCHAR(50),
-    action     VARCHAR(60) NOT NULL,
-    entity     VARCHAR(40),
-    entity_id  INT,
-    detail     VARCHAR(500),
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+-- Release 8: customer groups, credit sales and debt payments, sale returns, stock adjustments.
+CREATE TABLE IF NOT EXISTS customer_groups (
+    id          SERIAL PRIMARY KEY,
+    name        VARCHAR(80) NOT NULL UNIQUE,
+    description VARCHAR(255),
+    created_at  TIMESTAMP NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log (created_at);
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS group_id INT REFERENCES customer_groups(id) ON DELETE SET NULL;
+ALTER TABLE sales ADD COLUMN IF NOT EXISTS amount_due NUMERIC(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_payment_method_check;
+ALTER TABLE sales ADD CONSTRAINT sales_payment_method_check CHECK (payment_method IN ('cash','card','mpesa','credit'));
+ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS returned_qty NUMERIC(12,3) NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_sales_customer ON sales (customer_id);
+
+CREATE TABLE IF NOT EXISTS customer_payments (
+    id          SERIAL PRIMARY KEY,
+    customer_id INT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    amount      NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+    method      VARCHAR(20) NOT NULL DEFAULT 'cash',
+    note        VARCHAR(255),
+    user_id     INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_cpay_customer ON customer_payments (customer_id, created_at);
+
+CREATE SEQUENCE IF NOT EXISTS return_seq START 1;
 CREATE TABLE IF NOT EXISTS sale_returns (
+    id            SERIAL PRIMARY KEY,
+    return_no     VARCHAR(20) NOT NULL UNIQUE,
+    sale_id       INT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+    total         NUMERIC(12,2) NOT NULL,
+    refund_method VARCHAR(20) NOT NULL DEFAULT 'cash',
+    reason        VARCHAR(255),
+    user_id       INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at    TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_returns_sale ON sale_returns (sale_id);
+CREATE TABLE IF NOT EXISTS sale_return_items (
     id           SERIAL PRIMARY KEY,
-    sale_id      INT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
-    sale_item_id INT NOT NULL REFERENCES sale_items(id) ON DELETE CASCADE,
+    return_id    INT NOT NULL REFERENCES sale_returns(id) ON DELETE CASCADE,
+    sale_item_id INT REFERENCES sale_items(id) ON DELETE SET NULL,
     product_id   INT REFERENCES products(id) ON DELETE SET NULL,
+    name         VARCHAR(150) NOT NULL,
+    unit         VARCHAR(20) NOT NULL DEFAULT 'pc',
     qty          NUMERIC(12,3) NOT NULL CHECK (qty > 0),
-    refund       NUMERIC(12,2) NOT NULL,          -- money handed back (incl. tax share)
-    refund_net   NUMERIC(12,2) NOT NULL,          -- revenue reversed (excl. tax)
-    cost         NUMERIC(12,2) NOT NULL DEFAULT 0, -- cost of the goods that came back
-    reason       VARCHAR(255),
+    price        NUMERIC(12,2) NOT NULL,
+    line_total   NUMERIC(12,2) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stock_adjustments (
+    id           SERIAL PRIMARY KEY,
+    product_id   INT REFERENCES products(id) ON DELETE SET NULL,
+    product_name VARCHAR(150) NOT NULL,
+    old_qty      NUMERIC(12,3) NOT NULL,
+    new_qty      NUMERIC(12,3) NOT NULL,
+    note         VARCHAR(255),
     user_id      INT REFERENCES users(id) ON DELETE SET NULL,
     created_at   TIMESTAMP NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_returns_sale ON sale_returns (sale_id);
-CREATE INDEX IF NOT EXISTS idx_returns_item ON sale_returns (sale_item_id);
-CREATE INDEX IF NOT EXISTS idx_returns_created ON sale_returns (created_at);
-ALTER TABLE sales ADD COLUMN IF NOT EXISTS client_key VARCHAR(60);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_client_key ON sales (user_id, client_key) WHERE client_key IS NOT NULL;
-ALTER TABLE stock_receipts ADD COLUMN IF NOT EXISTS batch_no VARCHAR(20);
+CREATE INDEX IF NOT EXISTS idx_adj_created ON stock_adjustments (created_at);
+
+-- Release 9: purchases, supplies, expense workflow (approval / payments / recurring).
 CREATE SEQUENCE IF NOT EXISTS purchase_seq START 1;
+CREATE TABLE IF NOT EXISTS purchases (
+    id            SERIAL PRIMARY KEY,
+    po_no         VARCHAR(20) NOT NULL UNIQUE,
+    supplier_id   INT REFERENCES suppliers(id) ON DELETE SET NULL,
+    supplier_name VARCHAR(120),
+    order_date    DATE NOT NULL DEFAULT CURRENT_DATE,
+    expected_date DATE,
+    status        VARCHAR(12) NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered','partial','received','cancelled')),
+    total         NUMERIC(12,2) NOT NULL DEFAULT 0,
+    paid_amount   NUMERIC(12,2) NOT NULL DEFAULT 0,
+    notes         VARCHAR(255),
+    user_id       INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at    TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_purchases_date ON purchases (order_date);
+CREATE TABLE IF NOT EXISTS purchase_items (
+    id           SERIAL PRIMARY KEY,
+    purchase_id  INT NOT NULL REFERENCES purchases(id) ON DELETE CASCADE,
+    product_id   INT REFERENCES products(id) ON DELETE SET NULL,
+    name         VARCHAR(150) NOT NULL,
+    unit         VARCHAR(20) NOT NULL DEFAULT 'pc',
+    qty          NUMERIC(12,3) NOT NULL CHECK (qty > 0),
+    received_qty NUMERIC(12,3) NOT NULL DEFAULT 0,
+    returned_qty NUMERIC(12,3) NOT NULL DEFAULT 0,
+    cost         NUMERIC(12,2) NOT NULL DEFAULT 0,
+    line_total   NUMERIC(12,2) NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_items_p ON purchase_items (purchase_id);
+CREATE TABLE IF NOT EXISTS purchase_returns (
+    id          SERIAL PRIMARY KEY,
+    purchase_id INT NOT NULL REFERENCES purchases(id) ON DELETE CASCADE,
+    total       NUMERIC(12,2) NOT NULL DEFAULT 0,
+    reason      VARCHAR(255),
+    user_id     INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS purchase_return_items (
+    id               SERIAL PRIMARY KEY,
+    return_id        INT NOT NULL REFERENCES purchase_returns(id) ON DELETE CASCADE,
+    purchase_item_id INT REFERENCES purchase_items(id) ON DELETE SET NULL,
+    product_id       INT REFERENCES products(id) ON DELETE SET NULL,
+    name             VARCHAR(150) NOT NULL,
+    unit             VARCHAR(20) NOT NULL DEFAULT 'pc',
+    qty              NUMERIC(12,3) NOT NULL CHECK (qty > 0),
+    cost             NUMERIC(12,2) NOT NULL DEFAULT 0,
+    line_total       NUMERIC(12,2) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS supply_categories (
+    id          SERIAL PRIMARY KEY,
+    name        VARCHAR(80) NOT NULL UNIQUE,
+    description VARCHAR(255)
+);
+CREATE TABLE IF NOT EXISTS supplies (
+    id            SERIAL PRIMARY KEY,
+    name          VARCHAR(150) NOT NULL,
+    category_id   INT REFERENCES supply_categories(id) ON DELETE SET NULL,
+    supplier_id   INT REFERENCES suppliers(id) ON DELETE SET NULL,
+    unit          VARCHAR(20) NOT NULL DEFAULT 'pc',
+    qty           NUMERIC(12,3) NOT NULL DEFAULT 0,
+    unit_cost     NUMERIC(12,2) NOT NULL DEFAULT 0,
+    reorder_level NUMERIC(12,3) NOT NULL DEFAULT 0,
+    notes         VARCHAR(255),
+    active        BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at    TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS supply_movements (
+    id          SERIAL PRIMARY KEY,
+    supply_id   INT REFERENCES supplies(id) ON DELETE SET NULL,
+    supply_name VARCHAR(150) NOT NULL,
+    kind        VARCHAR(10) NOT NULL CHECK (kind IN ('received','issued')),
+    qty         NUMERIC(12,3) NOT NULL CHECK (qty > 0),
+    unit_cost   NUMERIC(12,2) NOT NULL DEFAULT 0,
+    party       VARCHAR(120),            -- supplier name (received) or who it was issued to
+    note        VARCHAR(255),
+    user_id     INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_supply_mov ON supply_movements (created_at);
+CREATE TABLE IF NOT EXISTS supply_requests (
+    id           SERIAL PRIMARY KEY,
+    supply_id    INT REFERENCES supplies(id) ON DELETE SET NULL,
+    supply_name  VARCHAR(150) NOT NULL,
+    qty          NUMERIC(12,3) NOT NULL CHECK (qty > 0),
+    needed_by    DATE,
+    reason       VARCHAR(255),
+    status       VARCHAR(12) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','fulfilled')),
+    requested_by INT REFERENCES users(id) ON DELETE SET NULL,
+    decided_by   INT REFERENCES users(id) ON DELETE SET NULL,
+    decision_note VARCHAR(255),
+    created_at   TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'expenses' AND column_name = 'paid_amount') THEN
+    ALTER TABLE expenses ADD COLUMN paid_amount NUMERIC(12,2) NOT NULL DEFAULT 0;
+    UPDATE expenses SET paid_amount = amount;      -- every expense recorded before this release was paid in full
+  END IF;
+END $$;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS status VARCHAR(12) NOT NULL DEFAULT 'approved';
+ALTER TABLE expenses DROP CONSTRAINT IF EXISTS expenses_status_check;
+ALTER TABLE expenses ADD CONSTRAINT expenses_status_check CHECK (status IN ('pending','approved','rejected'));
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS payee VARCHAR(120);
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS due_date DATE;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS decided_by INT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS decided_at TIMESTAMP;
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS decision_note VARCHAR(255);
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS recurring_id INT;
+CREATE TABLE IF NOT EXISTS expense_payments (
+    id         SERIAL PRIMARY KEY,
+    expense_id INT NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+    amount     NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+    method     VARCHAR(20) NOT NULL DEFAULT 'cash',
+    reference  VARCHAR(60),
+    note       VARCHAR(255),
+    paid_on    DATE NOT NULL DEFAULT CURRENT_DATE,
+    user_id    INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_exp_pay ON expense_payments (expense_id);
+CREATE TABLE IF NOT EXISTS recurring_expenses (
+    id             SERIAL PRIMARY KEY,
+    category       VARCHAR(60) NOT NULL,
+    description    VARCHAR(255) NOT NULL DEFAULT '',
+    payee          VARCHAR(120),
+    amount         NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+    payment_method VARCHAR(20) NOT NULL DEFAULT 'cash',
+    frequency      VARCHAR(12) NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('daily','weekly','monthly','quarterly','yearly')),
+    next_date      DATE NOT NULL DEFAULT CURRENT_DATE,
+    end_date       DATE,
+    active         BOOLEAN NOT NULL DEFAULT TRUE,
+    last_run       DATE,
+    user_id        INT REFERENCES users(id) ON DELETE SET NULL,
+    created_at     TIMESTAMP NOT NULL DEFAULT NOW()
+);
