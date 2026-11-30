@@ -141,7 +141,7 @@ function loginView() {
 const NAV = [
   ['dashboard', 'Dashboard', 1], ['pos', 'Point of Sale'], ['sales', 'Sales'], ['customers', 'Customers'],
   ['products', 'Products', 1], ['categories', 'Categories', 1], ['stock', 'Stock', 1], ['purchase', 'Purchase', 1], ['suppliers', 'Suppliers', 1], ['expenses', 'Expenses', 1], ['mpesa', 'M-Pesa', 1], ['reports', 'Reports', 1],
-  ['users', 'Users', 2], ['settings', 'Settings', 2],
+  ['users', 'Users', 2], ['activity', 'Activity Log', 2], ['settings', 'Settings', 2],
 ];   // 1 = managers and admins, 2 = admins only
 const SUBS = {
   purchase: [['overview', 'Purchase overview'], ['new', 'New purchase'], ['orders', 'Purchase orders'], ['returns', 'Purchase returns']],
@@ -150,9 +150,9 @@ const SUBS = {
   mpesa: [['overview', 'Payment overview'], ['export', 'Export'], ['update', 'Update'], ['delete', 'Delete'], ['edit', 'Edit']],
 };
 const canSee = n => !n || !n[2] || (n[2] === 1 ? isManager() : isAdmin());
-const VIEWS = { pos: viewPOS, sales: viewSales, customers: viewCustomers, dashboard: viewDashboard, products: viewProducts, categories: viewCategories, stock: viewStock, purchase: () => viewPurchase(), suppliers: viewSuppliers, expenses: viewExpenses, mpesa: viewMpesa, reports: viewReports, users: viewUsers, settings: viewSettings };
+const VIEWS = { pos: viewPOS, sales: viewSales, customers: viewCustomers, dashboard: viewDashboard, products: viewProducts, categories: viewCategories, stock: viewStock, purchase: () => viewPurchase(), suppliers: viewSuppliers, expenses: viewExpenses, mpesa: viewMpesa, reports: viewReports, users: viewUsers, activity: viewActivity, settings: viewSettings };
 
-const NAV_ICON = { purchase: '🛍️', pos: '🛒', sales: '🧾', customers: '👥', dashboard: '🏠', products: '📦', categories: '🏷️', stock: '📋', suppliers: '🚚', expenses: '💳', mpesa: '📱', reports: '📈', users: '👤', settings: '⚙️' };
+const NAV_ICON = { purchase: '🛍️', pos: '🛒', sales: '🧾', customers: '👥', dashboard: '🏠', products: '📦', categories: '🏷️', stock: '📋', suppliers: '🚚', expenses: '💳', mpesa: '📱', reports: '📈', users: '👤', activity: '🕑', settings: '⚙️' };
 const clockText = () => new Date().toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
 const isCollapsed = () => { try { return localStorage.getItem('pos-side') === '1'; } catch { return false; } };
 
@@ -173,7 +173,7 @@ if (!window.__popBound) { window.__popBound = true; document.addEventListener('c
 const togglePop = id => { const el = document.getElementById(id), was = el.classList.contains('open'); closePops(); if (!was) el.classList.add('open'); };
 
 // ---- top-bar search: pages, products, customers, suppliers, receipts, expenses, deliveries, users ----
-const PAGE_WORDS = { purchase: 'orders po buy returns supplier', suppliers: 'vendors supplies issue receive requests', mpesa: 'mobile money stk push payments safaricom paybill', pos: 'sell checkout till cart', dashboard: 'home overview summary', sales: 'history receipts', stock: 'inventory reorder low out add stock', expenses: 'bills costs spending', users: 'staff cashier manager admin accounts', settings: 'store name tax currency receipt footer', suppliers: 'vendors', customers: 'clients buyers', products: 'items prices catalogue', categories: 'groups', reports: 'analytics' };
+const PAGE_WORDS = { purchase: 'orders po buy returns supplier', suppliers: 'vendors supplies issue receive requests', activity: 'audit log history actions', mpesa: 'mobile money stk push payments safaricom paybill', pos: 'sell checkout till cart', dashboard: 'home overview summary', sales: 'history receipts', stock: 'inventory reorder low out add stock', expenses: 'bills costs spending', users: 'staff cashier manager admin accounts', settings: 'store name tax currency receipt footer', suppliers: 'vendors', customers: 'clients buyers', products: 'items prices catalogue', categories: 'groups', reports: 'analytics' };
 function goView(view, fn) {   // open a page, then run fn once its search box exists
   go(view); let n = 0;
   const t = setInterval(() => { if (S.view === view && $('#q')) { clearInterval(t); fn(); } else if (++n > 50) clearInterval(t); }, 100);
@@ -749,6 +749,26 @@ async function viewReports() {
   $('#main').innerHTML = `<div class="head"><h2>Reports</h2></div><p style="color:var(--muted);margin:-6px 0 14px">Choose a report to open.</p>
     <div class="rcards">${REPORTS.map(r => `<div class="card rcard ${r[4]}"><h3>${esc(r[1])}</h3><p>${esc(r[2])}</p><button class="btn" data-r="${r[0]}">${esc(r[3])}</button></div>`).join('')}</div>`;
   document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => openReport(b.dataset.r));
+}
+
+async function viewActivity() {
+  const first = today().slice(0, 8) + '01';
+  $('#main').innerHTML = `<div class="head"><h2>Activity Log</h2></div>
+    <p style="color:var(--muted);margin:-6px 0 12px">Review sign-ins and important changes made by staff.</p>
+    <div class="tools" style="margin-bottom:12px"><label>From</label><input type="date" id="actFrom" value="${first}">
+      <label>To</label><input type="date" id="actTo" value="${today()}"><input id="actUser" placeholder="Username" style="width:140px">
+      <input id="actQuery" placeholder="Search actions or details" style="width:220px"><button class="btn" id="actGo">Show</button></div>
+    <div class="card" style="overflow:auto" id="activityRows"><div class="empty">Loading…</div></div>`;
+  const load = guard(async () => {
+    const rows = await api('activity', { params: {
+      from: $('#actFrom').value, to: $('#actTo').value, user: $('#actUser').value.trim(), q: $('#actQuery').value.trim(),
+    } });
+    $('#activityRows').innerHTML = `<table><tr><th>When</th><th>User</th><th>Action</th><th>Details</th></tr>
+      ${rows.map(row => `<tr><td>${esc(fdt(row.created_at))}</td><td>${esc(row.username)}</td><td>${esc(row.action)}</td><td>${esc(row.detail)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="empty">No activity for these filters.</td></tr>'}</table>`;
+  });
+  $('#actGo').onclick = load;
+  load();
 }
 
 async function openReport(type) {

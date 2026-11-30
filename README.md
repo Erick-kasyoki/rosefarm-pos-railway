@@ -40,7 +40,7 @@ Railway redeploys automatically when you save variables.
 
 ## What's new in 2.2 (menus and sub-pages)
 
-The sidebar items **Purchase, Suppliers, Expenses** and **M-Pesa** now open sub-menus (also shown as tabs at the top of each page). The database upgrades itself on the next start (schema version 9); nothing is deleted.
+The sidebar items **Purchase, Suppliers, Expenses** and **M-Pesa** now open sub-menus (also shown as tabs at the top of each page). The database upgrades itself on the next start (schema version 10); nothing is deleted.
 
 | Menu | Pages |
 |---|---|
@@ -49,6 +49,7 @@ The sidebar items **Purchase, Suppliers, Expenses** and **M-Pesa** now open sub-
 | **Expenses** | Expenses overview, All expenses, Expense approval, Payment tracking, Outstanding expenses, Expense analytics, Recurring expenses |
 | **M-Pesa** | Payment overview, Export, Update, Delete, Edit |
 | **Users** | Update, Activate / Deactivate (single or selected), Delete (single or selected), Import and Export CSV |
+| **Activity Log** | Admin-only history of sign-ins and important changes |
 
 Rules worth knowing:
 - **Supplies** (packaging, cleaning products, feed ...) are tracked separately from the products you sell. Purchases, however, receive into **product** stock.

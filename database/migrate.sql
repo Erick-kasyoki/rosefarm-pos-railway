@@ -284,3 +284,16 @@ CREATE TABLE IF NOT EXISTS recurring_expenses (
     user_id        INT REFERENCES users(id) ON DELETE SET NULL,
     created_at     TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+-- Release 10: admin activity history.
+CREATE TABLE IF NOT EXISTS activity_log (
+    id         SERIAL PRIMARY KEY,
+    user_id    INT REFERENCES users(id) ON DELETE SET NULL,
+    username   VARCHAR(50),
+    action     VARCHAR(60) NOT NULL,
+    entity     VARCHAR(40),
+    entity_id  INT,
+    detail     VARCHAR(500),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log (created_at);

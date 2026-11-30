@@ -47,6 +47,62 @@ const hash = pw => bcrypt.hashSync(pw, 10);
 // A valid bcrypt hash used when the username does not exist, so response time does not reveal which usernames exist.
 const DUMMY_HASH = '$2y$10$HEFeB7dpq9IEdPnfmFkssuceM/TILZ1VMVpFUceXbaujNWuFbIIrq';
 
+const LOGGED = {
+  'POST login': 'Signed in', 'POST logout': 'Signed out', 'POST change_password': 'Changed own password',
+  'PUT settings': 'Updated settings', 'POST categories': 'Created category', 'PUT categories': 'Edited category',
+  'DELETE categories': 'Deleted category', 'POST products': 'Created product', 'PUT products': 'Edited product',
+  'DELETE products': 'Archived product', 'POST customers': 'Created customer', 'PUT customers': 'Edited customer',
+  'DELETE customers': 'Deleted customer', 'POST sales': 'Recorded sale', 'POST void': 'Voided sale',
+  'POST returns': 'Recorded sale return', 'POST customer_payment': 'Recorded customer payment',
+  'POST customer_groups': 'Created customer group', 'PUT customer_groups': 'Edited customer group',
+  'DELETE customer_groups': 'Deleted customer group', 'POST customer_group_assign': 'Updated customer group members',
+  'POST sales_clear': 'Cleared sales', 'POST sales_import': 'Imported sales',
+  'POST products_import': 'Imported products', 'POST products_clear': 'Cleared products',
+  'POST categories_import': 'Imported categories', 'POST categories_clear': 'Cleared categories',
+  'POST stock_clear': 'Cleared stock', 'POST stock_import': 'Imported stock',
+  'POST suppliers': 'Created supplier', 'PUT suppliers': 'Edited supplier', 'DELETE suppliers': 'Deleted supplier',
+  'POST stock_add': 'Received stock', 'POST stock_set': 'Adjusted stock', 'POST expenses': 'Recorded expense',
+  'POST expense_save': 'Saved expense', 'PUT expense_save': 'Edited expense', 'PUT expense_decision': 'Reviewed expense',
+  'POST expense_payment': 'Recorded expense payment', 'DELETE expense_payment': 'Deleted expense payment',
+  'POST recurring_expenses': 'Created recurring expense', 'PUT recurring_expenses': 'Edited recurring expense',
+  'DELETE recurring_expenses': 'Deleted recurring expense', 'POST recurring_run': 'Created recurring expenses',
+  'POST purchases': 'Created purchase', 'PUT purchases': 'Edited purchase', 'DELETE purchases': 'Deleted purchase',
+  'POST purchase_receive': 'Received purchase', 'POST purchase_returns': 'Returned purchase',
+  'POST supplies': 'Created supply', 'PUT supplies': 'Edited supply', 'DELETE supplies': 'Deleted supply',
+  'POST supply_categories': 'Created supply category', 'PUT supply_categories': 'Edited supply category',
+  'DELETE supply_categories': 'Deleted supply category', 'POST supply_receive': 'Received supply',
+  'POST supply_issue': 'Issued supply', 'POST supply_requests': 'Created supply request',
+  'PUT supply_requests': 'Reviewed supply request', 'DELETE supply_requests': 'Deleted supply request',
+  'PUT mpesa_payments': 'Edited M-Pesa payment', 'DELETE mpesa_payments': 'Deleted M-Pesa payment',
+  'POST mpesa_refresh': 'Refreshed M-Pesa payment', 'POST users_status': 'Updated user status',
+  'POST users_delete': 'Deleted user', 'POST users_import': 'Imported users', 'POST seed_shop': 'Loaded starter products',
+  'POST users': 'Created user', 'PUT users': 'Edited user', 'DELETE users': 'Deleted user',
+};
+
+async function recordActivity(db, uid, method, routeName, id, body, data) {
+  try {
+    const action = LOGGED[`${method} ${routeName}`];
+    if (!action) return;
+    const bits = [];
+    for (const key of ['receipt_no', 'return_no', 'batch_no'])
+      if (data && data[key]) bits.push(String(data[key]));
+    for (const key of ['name', 'sku', 'full_name', 'username', 'role', 'category', 'description', 'qty', 'amount', 'payment_method']) {
+      const value = body[key];
+      if (value !== undefined && value !== '' && key !== 'password') bits.push(`${key}: ${String(value).slice(0, 60)}`);
+    }
+    if (routeName === 'settings') bits.push('fields: ' + Object.keys(body).filter(key => key !== 'password').join(', '));
+    if (data && data.total !== undefined) bits.push('total ' + data.total);
+    if (data && data.refund !== undefined) bits.push('refund ' + data.refund);
+    const dataId = data && Number.isInteger(Number(data.id)) ? Number(data.id) : 0;
+    await db.q(
+      'INSERT INTO activity_log (user_id, username, action, entity, entity_id, detail) VALUES (?, (SELECT username FROM users WHERE id = ?), ?, ?, ?, ?)',
+      [uid || null, uid || null, action, routeName, dataId || id || null, bits.join(' · ').slice(0, 500)],
+    );
+  } catch (e) {
+    console.error('[pos] activity log failed:', e && e.message);
+  }
+}
+
 async function dupGuard(fn, msg) {
   try { return await fn(); } catch (e) { if (e && e.code === '23505') throw new ApiError(msg, 409); throw e; }
 }
@@ -969,6 +1025,24 @@ async function route(c) {
       }
       return out({ user: userPayload(c, u), settings: c.sess.mc ? {} : await settings(db) });
     }
+    case 'GET activity': {
+      await needAdmin(c);
+      const [from, to] = dateRange(c, false);
+      const where = [], params = [];
+      if (from) { where.push('a.created_at >= ?::date'); params.push(from); }
+      if (to) { where.push('a.created_at < (?::date + 1)'); params.push(to); }
+      const username = trim(query.get('user')).toLowerCase();
+      if (username) { where.push("LOWER(COALESCE(a.username,'')) = ?"); params.push(username); }
+      const search = trim(query.get('q')).toLowerCase();
+      if (search) { where.push("(LOWER(a.action) LIKE ? OR LOWER(COALESCE(a.detail,'')) LIKE ?)"); params.push(`%${search}%`, `%${search}%`); }
+      return out(await db.all(
+        `SELECT a.id, a.created_at, COALESCE(a.username, '(deleted user)') AS username,
+                a.action, COALESCE(a.detail, '') AS detail
+         FROM activity_log a ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+         ORDER BY a.id DESC LIMIT 1000`,
+        params,
+      ));
+    }
 
     // ----- settings -----
     case 'PUT settings':
@@ -1260,6 +1334,8 @@ export default async (req, context) => {
       const res = await route(c);
       // Tell every open screen to refresh (live updates). Only for successful changes.
       if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && CHANGING.has(routeName) && res.status < 300) await publish(db, 'change', { r: routeName });
+      if (res.status < 300 && LOGGED[`${method} ${routeName}`])
+        await recordActivity(db, (c.sess && c.sess.uid) || sess.uid, method, routeName, parseInt(query.get('id'), 10) || 0, body, res.data);
       return { res, sess: c.sess };
     });
     const resp = send(result.res.data, result.res.status);
