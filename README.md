@@ -40,7 +40,7 @@ Railway redeploys automatically when you save variables.
 
 ## What's new in 2.2 (menus and sub-pages)
 
-The sidebar items **Purchase, Suppliers, Expenses** and **M-Pesa** now open sub-menus (also shown as tabs at the top of each page). The database upgrades itself on the next start (schema version 10); nothing is deleted.
+The sidebar items **Purchase, Suppliers, Expenses** and **M-Pesa** now open sub-menus (also shown as tabs at the top of each page). The database upgrades itself on the next start (schema version 11); nothing is deleted. Legacy sale-return totals are restored from their return items when available.
 
 | Menu | Pages |
 |---|---|

@@ -296,3 +296,13 @@ CREATE TABLE IF NOT EXISTS activity_log (
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log (created_at);
+
+-- Release 11: repair legacy return headers missing their total.
+ALTER TABLE sale_returns ADD COLUMN IF NOT EXISTS total NUMERIC(12,2);
+UPDATE sale_returns r
+SET total = COALESCE((
+    SELECT SUM(i.line_total) FROM sale_return_items i WHERE i.return_id = r.id
+), 0)
+WHERE r.total IS NULL;
+ALTER TABLE sale_returns ALTER COLUMN total SET DEFAULT 0;
+ALTER TABLE sale_returns ALTER COLUMN total SET NOT NULL;
